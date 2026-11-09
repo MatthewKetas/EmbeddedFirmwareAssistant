@@ -655,9 +655,8 @@ def system_prompt(model: str) -> str:
     return ANSWER_RULES if model == LEXICAL_MODEL else REVIEW_CHECKLIST
 
 
-def stream_reply(messages: list, model: str, echo: bool = True) -> tuple[str, dict]:
+def open_chat_stream(messages: list, model: str):
     options = MODEL_OPTIONS[model]
-    start = time.monotonic()
     # Context size is a model-load option, not a chat-completion option. Lemonade keeps one
     # LLM loaded by default, so switching between the two chat models reloads; load_s shows it.
     load = {"model_name": model, "ctx_size": options["ctx_size"]}
@@ -687,6 +686,12 @@ def stream_reply(messages: list, model: str, echo: bool = True) -> tuple[str, di
         stream=True,
         stream_options={"include_usage": True},
     )
+    return stream, loaded, params
+
+
+def stream_reply(messages: list, model: str, echo: bool = True) -> tuple[str, dict]:
+    start = time.monotonic()
+    stream, loaded, params = open_chat_stream(messages, model)
     if echo:
         print("Response: ", end="", flush=True)
     reply, usage, timings = "", None, None
