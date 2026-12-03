@@ -1,18 +1,35 @@
 # Embedded Firmware Assistant
 
-We built a local assistant that answers hardware questions from datasheets and explains or reviews embedded C code. We measure both response time and how many expected facts or known bugs the assistant identifies.
+A dedicated firmware assistant built to understand datasheets and codebases with its own dedicated knowledge base.
 
-We have implemented PDF extraction and chunking with Docling, local embedding and answer generation through Lemonade, and persistent passage storage with Qdrant. Our indexed documents and conversion cache survive restarts. Complete chat transcripts are not yet saved automatically by the RAG script.
+## Running the UI
+
+Follow the [UI setup](app_prototype/README.md) for dependencies. If Lemonade is off, run `lemond --host 127.0.0.1 --port 13305`. The UI uses Gemma 4 E4B, Qwen3-Embedding-8B and Qwen 3.6.
+
+From the repository root, start the Python API in one terminal:
+
+```sh
+source .venv/bin/activate
+python -m uvicorn app_prototype.backend.app:app --host 127.0.0.1 --port 8000
+```
+
+Then start Vite from the repository root in a second terminal:
+
+```sh
+npm --prefix app_prototype run dev
+```
+
+Open [Hardware Copilot](http://127.0.0.1:3000).
 
 ## ESP32 demo
 
-Follow the [UI setup](app_prototype/README.md) for dependencies. If Lemonade is off, run `lemond --host 127.0.0.1 --port 13305`. The demo uses Gemma 4 E4B, Qwen3-Embedding-8B and Qwen 3.6. From the repository root, start the API with a fresh index for each demo:
+For a fresh demo, use this API command in the first terminal. It starts with an empty index each time:
 
 ```sh
 FIRMWARE_QDRANT_PATH="$(mktemp -d)" .venv/bin/python -m uvicorn app_prototype.backend.app:app --host 127.0.0.1 --port 8000
 ```
 
-In a second terminal, run `npm --prefix app_prototype run dev`. Open [Hardware Copilot](http://127.0.0.1:3000) and select **ESP32**. Type `/` in the chat to see the context commands.
+Start the UI as above and select **ESP32**. Type `/` in the chat to see the context commands.
 
 1. Run `/list` and ask **Can GPIO34 on the original ESP32 output LED PWM? Cite the datasheet page.** Gemma starts with the board information and an empty document index.
 2. Run `/add ESP32.pdf` and wait for the indexing confirmation. Open **New chat** and repeat the question. Expand **Retrieved sources** to check where the answer came from. The datasheet's pin notes list GPIO34 as input-only.
@@ -20,17 +37,6 @@ In a second terminal, run `npm --prefix app_prototype run dev`. Open [Hardware C
 
 Each reply shows the model, elapsed time, and clock time. Rehearse the PDF import once to cache the Docling conversion. A fresh index still embeds the PDF passages, so allow a few minutes for `/add` during the demo.
 
-## Our Milestone 1 results
+## Project results
 
-Our evaluation record contains ten responses across five scenarios: server authentication, peripheral interfaces, custom-PCB flashing, power design, and RTOS timing. We rated the saved responses from 1 to 5 on completeness and correctness.
-
-| Recorded condition | Responses | Mean completeness / 5 | Mean correctness / 5 |
-|---|---|---|---|
-| RAG | 5 | 3.6 | 3.0 |
-| Without RAG | 5, including 2 partial records | 3.8 | 3.2 |
-
-These are qualitative scores for a small recorded sample. Missing run metadata and two incomplete answers prevent a controlled performance comparison. We found both missing evidence coverage and incorrect interpretations of retrieved or supplied hardware information.
-
-Our [RAG results summary](RAG/README.md) covers the scenario scores, model timing comparisons, repeated datasheet checks, and code review results. Our [full Milestone 1 evaluation](reading-and-background/milestone-data-collection/milestone-1.md) contains the scoring rubric, reasons for each rating, source references, prompts, and original responses.
-
-Our project materials are also collected in [Google Drive](https://drive.google.com/drive/u/3/folders/1S25RYl8OwbaISl_hC2jNwLhn0ZIYrT5T).
+See the [RAG results summary](RAG/README.md) for model timing, datasheet checks, and code review results. The [Milestone 1 evaluation](reading-and-background/milestone-data-collection/milestone-1.md) includes the prompts, original responses, and scoring rubric.
