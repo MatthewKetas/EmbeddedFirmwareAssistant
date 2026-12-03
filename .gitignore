@@ -240,3 +240,6 @@ __marimo__/
 .chat_history
 .docling_cache/
 qdrant_data/
+
+# App prototype
+app_prototype/
