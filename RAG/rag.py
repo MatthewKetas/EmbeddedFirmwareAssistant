@@ -655,19 +655,39 @@ def system_prompt(model: str) -> str:
     return ANSWER_RULES if model == LEXICAL_MODEL else REVIEW_CHECKLIST
 
 
+class ModelLoadError(RuntimeError):
+    """Lemonade could not make a configured model ready."""
+
+
+def load_model(model: str) -> None:
+    load = {"model_name": model}
+    if options := MODEL_OPTIONS.get(model):
+        # Context size is set on load. Embedding models use Lemonade's own options.
+        load["ctx_size"] = options["ctx_size"]
+        if options["llamacpp_args"]:
+            load["llamacpp_args"] = options["llamacpp_args"]
+    try:
+        response = httpx.post(f"{BASE_URL}/load", json=load, timeout=120)
+    except httpx.TimeoutException as exc:
+        raise ModelLoadError(f"Lemonade timed out while loading {model}. Check the Lemonade log and retry.") from exc
+    except httpx.RequestError as exc:
+        raise ModelLoadError(f"Could not reach Lemonade at {BASE_URL} while loading {model}.") from exc
+    if response.status_code >= 400:
+        raise ModelLoadError(f"Could not load {model}: {response.status_code} {response.text[:300]}")
+    try:
+        result = response.json()
+    except ValueError as exc:
+        raise ModelLoadError(f"Lemonade returned an invalid response while loading {model}.") from exc
+    if not isinstance(result, dict):
+        raise ModelLoadError(f"Lemonade returned an invalid response while loading {model}.")
+    if result.get("status") == "error":
+        detail = result.get("message") or result.get("error") or "Check the Lemonade log."
+        raise ModelLoadError(f"Could not load {model}: {detail}")
+
+
 def open_chat_stream(messages: list, model: str):
     options = MODEL_OPTIONS[model]
-    # Context size is a model-load option, not a chat-completion option. Lemonade keeps one
-    # LLM loaded by default, so switching between the two chat models reloads; load_s shows it.
-    load = {"model_name": model, "ctx_size": options["ctx_size"]}
-    if options["llamacpp_args"]:
-        load["llamacpp_args"] = options["llamacpp_args"]
-    response = httpx.post(f"{BASE_URL}/load", json=load, timeout=120)
-    # Lemonade's own message names the problem (e.g. an unknown model); the HTTP status alone does not.
-    if response.status_code >= 400:
-        raise RuntimeError(f"Could not load {model}: {response.status_code} {response.text[:300]}")
-    if response.json().get("status") == "error":
-        raise RuntimeError(f"Could not load {model}: {response.json().get('message')}")
+    load_model(model)
     loaded = time.monotonic()
     params = sampling(model, options["thinking"])
     extra = {name: params[name] for name in ("top_k", "min_p") if name in params}

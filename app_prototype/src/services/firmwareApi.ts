@@ -21,6 +21,10 @@ export async function checkBackend(): Promise<void> {
   await request('health');
 }
 
+export async function prepareModels(): Promise<void> {
+  await request('models/prepare', { method: 'POST' });
+}
+
 export async function uploadBoard(file: File): Promise<Board> {
   const body = new FormData();
   body.append('file', file);

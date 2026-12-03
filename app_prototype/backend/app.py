@@ -12,7 +12,7 @@ from typing import Literal
 from defusedxml.common import DefusedXmlException
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
-from openai import OpenAIError
+from openai import APIConnectionError, APIStatusError, OpenAIError
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -73,6 +73,31 @@ def health_check():
     return {"status": "healthy", "models": {"datasheet": rag.LEXICAL_MODEL, "code": rag.CODE_MODEL}}
 
 
+@app.post("/api/models/prepare")
+def prepare_models():
+    errors = []
+    with chat_lock:
+        try:
+            installed = {model.id for model in rag.client.models.list(timeout=5)}
+        except APIConnectionError as exc:
+            raise HTTPException(503, f"Could not reach Lemonade at {rag.BASE_URL}. Start Lemonade and retry.") from exc
+        except OpenAIError as exc:
+            raise HTTPException(503, f"Could not list Lemonade models: {str(exc)[:300]}") from exc
+
+        for model in (rag.EMBED_MODEL, rag.LEXICAL_MODEL):
+            if model not in installed:
+                errors.append(f"{model} is missing from Lemonade. Download or import it in Lemonade.")
+                continue
+            try:
+                rag.load_model(model)
+            except rag.ModelLoadError as exc:
+                errors.append(str(exc))
+
+    if errors:
+        raise HTTPException(503, " ".join(errors))
+    return {"status": "ready"}
+
+
 @app.get("/api/boards")
 def list_boards():
     return rag.board_map.list_boards()
@@ -99,6 +124,7 @@ def chat_endpoint(req: ChatRequest):
         raise HTTPException(404, "This board is missing from the local board database.")
 
     def generate():
+        model = rag.EMBED_MODEL
         try:
             history = rag.recent([message.model_dump() for message in req.history])
             board_context = rag.board_map.context(req.board_id, req.prompt)
@@ -111,15 +137,24 @@ def chat_endpoint(req: ChatRequest):
                 if hits or board_context:
                     prompt = rag.build_rag_prompt(prompt, hits, board_context)
                 messages = [*history, {"role": "user", "content": prompt}]
-                stream, _, _ = rag.open_chat_stream(messages, rag.pick_model(hits))
+                model = rag.pick_model(hits)
+                stream, _, _ = rag.open_chat_stream(messages, model)
                 with stream as chunks:
                     for chunk in chunks:
                         if chunk.choices and (text := chunk.choices[0].delta.content):
                             yield json.dumps({"text": text}) + "\n"
             yield '{"done": true}\n'
-        except (rag.httpx.HTTPError, OpenAIError, RuntimeError):
+        except (OpenAIError, RuntimeError, OSError) as exc:
             logger.exception("Local chat failed")
-            yield json.dumps({"error": "Local chat failed. Check that Lemonade is running with the configured models, then try again."}) + "\n"
+            if isinstance(exc, rag.ModelLoadError):
+                detail = str(exc)
+            elif isinstance(exc, APIConnectionError):
+                detail = f"Could not reach Lemonade at {rag.BASE_URL} while using {model}."
+            elif isinstance(exc, APIStatusError):
+                detail = f"Lemonade could not run {model} (HTTP {exc.status_code}): {exc.message[:300]}"
+            else:
+                detail = "Could not complete the local reply. Check the Python API log for details."
+            yield json.dumps({"error": detail}) + "\n"
 
     return StreamingResponse(generate(), media_type="application/x-ndjson")
 

@@ -6,6 +6,7 @@ See the [local setup instructions](../README.md) for starting the browser and ba
 - `POST /api/boards` accepts a multipart CMSIS-SVD file and adds its device and board records.
 - `POST /api/chat` takes a board ID, prompt, and conversation history. It adds board and indexed document context and streams the local Lemonade reply as newline-delimited JSON.
 - `GET /api/health` reports the API status and configured chat models.
+- `POST /api/models/prepare` checks Lemonade for installed models and warms the embedding model and default chat model.
 - `POST /api/index-svd` and `POST /api/registers/calculate` provide the standalone parser and bitfield calculator.
 
 The optional `desktop_main.py` runner opens the local Vite frontend in PyWebView.

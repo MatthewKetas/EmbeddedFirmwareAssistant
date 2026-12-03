@@ -2,7 +2,7 @@
 
 Run the Stitch frontend and the Python firmware assistant locally. Use Node.js 22.12 or newer and the Python environment you use for `RAG/rag.py`.
 
-1. Start Lemonade on port 13305. The assistant uses `Gemma-4-E4B-it-GGUF` for datasheet and general questions and `Qwen3.6-35B-A3B-GGUF` when retrieved passages contain code. If Lemonade is already running, use that instance.
+1. Start Lemonade on port 13305. Download or import `Gemma-4-E4B-it-GGUF`, `Qwen3-Embedding-8B-GGUF` and, for code questions, `Qwen3.6-35B-A3B-GGUF` into Lemonade.
 2. From the repository root, start the Python API.
 
    ```sh
@@ -19,6 +19,8 @@ Run the Stitch frontend and the Python firmware assistant locally. Use Node.js 2
    ```
 
 4. Open [Hardware Copilot on localhost](http://127.0.0.1:3000). Pick a project or create a named project for any installed board. Use **New chat** for a separate conversation and the **+** by **Projects** to import a CMSIS-SVD `.xml` or `.svd` file.
+
+Opening the UI warms the configured embedding model and Gemma for datasheet and general questions. The chat loads Qwen when retrieved passages include code. Lemonade defaults to one resident chat model, so switching between Gemma and Qwen can take time. If startup reports a missing model or an unavailable server, fix it in Lemonade and select **Retry model loading**.
 
 Projects and conversations are kept in the open page and reset on reload. Boards and their register definitions are saved in the existing SQLite board database and appear again the next time you open the app.
 

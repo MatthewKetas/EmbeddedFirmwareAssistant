@@ -1,10 +1,14 @@
 import json
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, call, patch
 
+import httpx
 from fastapi.testclient import TestClient
+from openai import APIConnectionError
 
 from app_prototype.backend.app import app, rag
 
@@ -63,3 +67,62 @@ class LocalAppTests(unittest.TestCase):
                 self.assertEqual(model, rag.LEXICAL_MODEL)
                 self.assertEqual(messages[:-1], history * rag.HISTORY_TURNS)
                 self.assertIn("GPIO_TEST.MODE_TEST, offset 0x04", messages[-1]["content"])
+
+
+class ModelPreparationTests(unittest.TestCase):
+    def setUp(self):
+        stack = self.enterContext(ExitStack())
+        directory = stack.enter_context(tempfile.TemporaryDirectory())
+        stack.enter_context(patch.object(rag, "QDRANT_PATH", Path(directory, "qdrant")))
+        sdk = stack.enter_context(patch.object(rag, "OpenAI")).return_value.__enter__.return_value
+        self.list_models = sdk.models.list
+        self.list_models.return_value = [
+            SimpleNamespace(id=model) for model in (rag.EMBED_MODEL, rag.LEXICAL_MODEL, rag.CODE_MODEL)
+        ]
+        self.load = stack.enter_context(patch.object(rag.httpx, "post"))
+        self.load.return_value = httpx.Response(200, json={"status": "success"})
+        self.api = stack.enter_context(TestClient(app, base_url="http://localhost"))
+
+    def test_prepares_embedding_and_default_chat_with_the_configured_options(self):
+        response = self.api.post("/api/models/prepare", headers={"Origin": "http://127.0.0.1:3000"})
+
+        self.assertEqual(response.json(), {"status": "ready"})
+        self.list_models.assert_called_once_with(timeout=5)
+        self.assertEqual(self.load.call_args_list, [
+            call(f"{rag.BASE_URL}/load", json={"model_name": rag.EMBED_MODEL}, timeout=120),
+            call(f"{rag.BASE_URL}/load", json={
+                "model_name": rag.LEXICAL_MODEL,
+                "ctx_size": rag.MODEL_OPTIONS[rag.LEXICAL_MODEL]["ctx_size"],
+            }, timeout=120),
+        ])
+
+    def test_missing_embedding_model_does_not_prevent_warming_chat_or_retrying(self):
+        self.list_models.return_value = [SimpleNamespace(id=rag.LEXICAL_MODEL)]
+        response = self.api.post("/api/models/prepare")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn(rag.EMBED_MODEL, response.json()["detail"])
+        self.assertEqual(self.load.call_count, 1)
+        self.assertEqual(self.load.call_args.kwargs["json"]["model_name"], rag.LEXICAL_MODEL)
+
+        self.list_models.return_value.append(SimpleNamespace(id=rag.EMBED_MODEL))
+        self.assertEqual(self.api.post("/api/models/prepare").json(), {"status": "ready"})
+
+    def test_reports_connection_and_model_load_failures(self):
+        self.list_models.side_effect = APIConnectionError(request=httpx.Request("GET", f"{rag.BASE_URL}/models"))
+        response = self.api.post("/api/models/prepare")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn(rag.BASE_URL, response.json()["detail"])
+        self.load.assert_not_called()
+
+        self.list_models.side_effect = None
+        self.load.side_effect = [
+            httpx.Response(200, json={"status": "success"}),
+            httpx.Response(500, json={"error": "Failed to allocate model"}),
+        ]
+        response = self.api.post("/api/models/prepare")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn(rag.LEXICAL_MODEL, response.json()["detail"])
+        self.assertIn("Failed to allocate model", response.json()["detail"])

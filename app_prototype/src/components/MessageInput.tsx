@@ -3,14 +3,14 @@ import { ArrowUp } from 'lucide-react';
 
 interface MessageInputProps {
   onSendMessage: (text: string) => void;
-  disabled: boolean;
+  busyLabel?: string;
 }
 
-export function MessageInput({ onSendMessage, disabled }: MessageInputProps) {
+export function MessageInput({ onSendMessage, busyLabel }: MessageInputProps) {
   const [input, setInput] = useState('');
 
   function submit() {
-    if (disabled || !input.trim()) return;
+    if (busyLabel || !input.trim()) return;
     onSendMessage(input.trim());
     setInput('');
   }
@@ -31,13 +31,13 @@ export function MessageInput({ onSendMessage, disabled }: MessageInputProps) {
               }
             }}
             className="min-w-0 flex-1 resize-y bg-transparent px-1 text-sm text-slate-100 placeholder-slate-400 focus:outline-none" />
-          <button type="submit" aria-label="Send message" disabled={disabled || !input.trim()}
+          <button type="submit" aria-label="Send message" disabled={!!busyLabel || !input.trim()}
             className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white text-slate-950 disabled:opacity-30">
             <ArrowUp className="size-4" />
           </button>
         </div>
-        <p className="px-2 pt-2 font-mono text-[11px] text-slate-400">
-          {disabled ? 'The local model is responding…' : 'Enter to send · Shift+Enter for a new line'}
+        <p role="status" className="px-2 pt-2 font-mono text-[11px] text-slate-400">
+          {busyLabel ?? 'Enter to send · Shift+Enter for a new line'}
         </p>
       </div>
     </form>

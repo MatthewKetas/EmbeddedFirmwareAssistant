@@ -3,7 +3,7 @@ import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import { ChatArea } from './components/ChatArea';
 import { MessageInput } from './components/MessageInput';
-import { checkBackend, loadBoards, streamChat, uploadBoard } from './services/firmwareApi';
+import { checkBackend, loadBoards, prepareModels, streamChat, uploadBoard } from './services/firmwareApi';
 import type { Board, ChatMessage, Project, ProjectChat } from './types/hardware';
 
 function newChat(): ProjectChat {
@@ -31,6 +31,8 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [connected, setConnected] = useState(false);
   const [setupError, setSetupError] = useState('');
+  const [loadingModels, setLoadingModels] = useState(true);
+  const [modelError, setModelError] = useState('');
   const [boardError, setBoardError] = useState('');
   const [uploading, setUploading] = useState(false);
   const [reply, setReply] = useState<{ chatId: string; text: string } | null>(null);
@@ -38,6 +40,18 @@ export default function App() {
   const project = projects.find(item => item.id === activeProjectId);
   const board = boards.find(item => item.id === project?.boardId);
   const chat = project?.chats.find(item => item.id === project.activeChatId);
+
+  async function loadModels() {
+    setLoadingModels(true);
+    setModelError('');
+    try {
+      await prepareModels();
+    } catch (error) {
+      setModelError((error as Error).message);
+    } finally {
+      setLoadingModels(false);
+    }
+  }
 
   async function connect() {
     setSetupError('');
@@ -48,6 +62,7 @@ export default function App() {
       setProjects(starterProjects);
       setActiveProjectId(starterProjects[0]?.id ?? '');
       setConnected(true);
+      void loadModels();
     } catch (error) {
       setSetupError((error as Error).message);
     }
@@ -95,7 +110,7 @@ export default function App() {
   }
 
   async function send(text: string) {
-    if (!project || !chat || reply) return;
+    if (!project || !chat || reply || loadingModels) return;
     const projectId = project.id;
     const chatId = chat.id;
 
@@ -149,9 +164,18 @@ export default function App() {
             </div>
           ) : chat ? (
             <Fragment key={chat.id}>
+              {modelError && (
+                <div className="flex items-center justify-between gap-3 px-4 py-2 text-sm text-amber-300 sm:px-10">
+                  <p role="alert">{modelError}</p>
+                  <button className="shrink-0 rounded bg-white/10 px-3 py-1" onClick={loadModels} disabled={!!reply}>
+                    Retry model loading
+                  </button>
+                </div>
+              )}
               <ChatArea messages={chat.messages} error={chat.error}
                 streamingText={reply?.chatId === chat.id ? reply.text : undefined} />
-              <MessageInput onSendMessage={send} disabled={!!reply} />
+              <MessageInput onSendMessage={send}
+                busyLabel={loadingModels ? 'Loading local models…' : reply ? 'The local model is responding…' : undefined} />
             </Fragment>
           ) : (
             <p role="status" className="m-auto text-slate-400">Connecting to the local backend…</p>
