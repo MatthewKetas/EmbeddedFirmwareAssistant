@@ -16,9 +16,9 @@ In a second terminal, run `npm --prefix app_prototype run dev`. Open [Hardware C
 
 1. Run `/list` and ask **Can GPIO34 on the original ESP32 output LED PWM? Cite the datasheet page.** Gemma starts with the board information and an empty document index.
 2. Run `/add ESP32.pdf` and wait for the indexing confirmation. Open **New chat** and repeat the question. Expand **Retrieved sources** to check where the answer came from. The datasheet's pin notes list GPIO34 as input-only.
-3. Run `/code RAG/demo/esp32_pwm`, then open **New chat**. Ask **Review led_pwm.c using the ESP32 datasheet. Can its selected GPIO34 output LED PWM? Cite the code line and datasheet page.** Retrieving the [demo C file](RAG/demo/esp32_pwm/led_pwm.c) routes the review to Qwen. The function configures the LEDC output on GPIO34.
+3. Run `/code RAG/demo/esp32_pwm`, then open **New chat**. Ask **Review led_pwm.c. Check the ESP32 datasheet's pin restrictions for GPIO34, including the input-only pin notes. Can the function output LED PWM there? Cite the code line and datasheet page.** Retrieving the [demo C file](RAG/demo/esp32_pwm/led_pwm.c) routes the review to Qwen. The function configures the LEDC output on GPIO34.
 
-Each reply shows the model, elapsed time, and clock time. Rehearse the PDF import once to cache the Docling conversion, then restart the API with a fresh index for the demo.
+Each reply shows the model, elapsed time, and clock time. Rehearse the PDF import once to cache the Docling conversion. A fresh index still embeds the PDF passages, so allow a few minutes for `/add` during the demo.
 
 ## Our Milestone 1 results
 
