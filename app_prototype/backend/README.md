@@ -4,7 +4,7 @@ See the [local setup instructions](../README.md) for starting the browser and ba
 
 - `GET /api/boards` lists the boards in the SQLite knowledge map.
 - `POST /api/boards` accepts a multipart CMSIS-SVD file and adds its device and board records.
-- `POST /api/chat` takes a board ID, prompt, and conversation history. It adds board and indexed document context and streams the local Lemonade reply as newline-delimited JSON.
+- `POST /api/chat` takes a board ID, prompt, and conversation history. It handles context commands directly and streams model replies as newline-delimited JSON. The final model event includes the selected model and retrieved source labels.
 - `GET /api/health` reports the API status and configured chat models.
 - `POST /api/models/prepare` checks Lemonade for installed models and warms the embedding model and default chat model.
 - `POST /api/index-svd` and `POST /api/registers/calculate` provide the standalone parser and bitfield calculator.

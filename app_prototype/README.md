@@ -24,4 +24,6 @@ Opening the UI warms the configured embedding model and Gemma for datasheet and 
 
 Projects and conversations are kept in the open page and reset on reload. Boards and their register definitions are saved in the existing SQLite board database and appear again the next time you open the app.
 
-The app also searches the existing Qdrant library when it contains indexed material. To add datasheets or code to that library, stop the Python API, run `RAG/rag.py` and use its existing `/add` or `/code` commands, then quit the terminal assistant and restart the API. Both use the same local index, which can be opened by one process at a time. Datasheet and code search also require Lemonade’s `Qwen3-Embedding-8B-GGUF` model.
+Type `/` in the chat to open the context menu. Use `/add ESP32.pdf` to index a PDF from `RAG/datasheets`, `/code <directory>` to index C sources in this repository, `/list` to see indexed sources for the selected board, or `/remember key=value` to save a confirmed board fact. The API shares its local index with the terminal assistant. Run one process at a time when using the terminal assistant against the same index.
+
+See the [ESP32 demo](../README.md#esp32-demo) for a clean-index launch and the prompts to try.

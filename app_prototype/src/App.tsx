@@ -35,7 +35,7 @@ export default function App() {
   const [modelError, setModelError] = useState('');
   const [boardError, setBoardError] = useState('');
   const [uploading, setUploading] = useState(false);
-  const [reply, setReply] = useState<{ chatId: string; text: string } | null>(null);
+  const [reply, setReply] = useState<{ chatId: string; text: string; startedAt: number; command: boolean } | null>(null);
 
   const project = projects.find(item => item.id === activeProjectId);
   const board = boards.find(item => item.id === project?.boardId);
@@ -120,23 +120,31 @@ export default function App() {
       }));
     }
 
-    const userMessage = message('user', text);
+    const command = text.startsWith('/') && !text.startsWith('//');
+    const userMessage = { ...message('user', text), command };
     updateChat(current => ({
       ...current,
       title: current.messages.length ? current.title : text.slice(0, 45),
       messages: [...current.messages, userMessage],
       error: undefined,
     }));
-    setReply({ chatId, text: '' });
+    const pending = { chatId, text: '', startedAt: performance.now(), command };
+    setReply(pending);
 
     let answer = '';
     try {
-      await streamChat(project.boardId, text, chat.messages, chunk => {
+      const history = chat.messages.filter(item => !item.command);
+      const metadata = await streamChat(project.boardId, text, history, chunk => {
         answer += chunk;
-        setReply({ chatId, text: answer });
+        setReply({ ...pending, text: answer });
       });
       if (!answer.trim()) throw new Error('The local model returned an empty reply.');
-      const assistantMessage = message('assistant', answer);
+      const assistantMessage = {
+        ...message('assistant', answer),
+        ...metadata,
+        command,
+        elapsedMs: performance.now() - pending.startedAt,
+      };
       updateChat(current => ({ ...current, messages: [...current.messages, assistantMessage] }));
     } catch (error) {
       updateChat(current => ({ ...current, error: (error as Error).message }));
@@ -173,9 +181,9 @@ export default function App() {
                 </div>
               )}
               <ChatArea messages={chat.messages} error={chat.error}
-                streamingText={reply?.chatId === chat.id ? reply.text : undefined} />
+                pending={reply?.chatId === chat.id ? reply : undefined} />
               <MessageInput onSendMessage={send}
-                busyLabel={loadingModels ? 'Loading local models…' : reply ? 'The local model is responding…' : undefined} />
+                busyLabel={loadingModels ? 'Loading local models…' : reply ? (reply.command ? 'Running command…' : 'The local model is responding…') : undefined} />
             </Fragment>
           ) : (
             <p role="status" className="m-auto text-slate-400">Connecting to the local backend…</p>

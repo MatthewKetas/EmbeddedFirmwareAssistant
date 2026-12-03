@@ -61,12 +61,45 @@ class LocalAppTests(unittest.TestCase):
                     "history": history * (rag.HISTORY_TURNS + 1),
                 })
                 self.assertEqual([json.loads(line) for line in response.text.splitlines()], [
-                    {"text": "Re"}, {"text": "ply"}, {"done": True},
+                    {"text": "Re"}, {"text": "ply"}, {"done": True, "model": rag.LEXICAL_MODEL, "sources": []},
                 ])
                 messages, model = open_stream.call_args.args
                 self.assertEqual(model, rag.LEXICAL_MODEL)
                 self.assertEqual(messages[:-1], history * rag.HISTORY_TURNS)
                 self.assertIn("GPIO_TEST.MODE_TEST, offset 0x04", messages[-1]["content"])
+
+
+    def test_context_commands_add_board_context_without_running_chat(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(rag.board_map, "DB_PATH", Path(directory, "boards.sqlite")),
+            patch.object(rag, "QDRANT_PATH", Path(directory, "qdrant")),
+            patch.object(rag, "open_chat_stream") as open_stream,
+            TestClient(app, base_url="http://localhost") as client,
+        ):
+            def command(prompt, board_id="esp-32"):
+                return client.post("/api/chat", json={"prompt": prompt, "board_id": board_id})
+
+            self.assertIn("No documents or code", command("/list").text)
+            self.assertEqual(command("/add ../../README.md").status_code, 422)
+            self.assertEqual(command("/code ..").status_code, 422)
+
+            def ingest(path, board_id):
+                self.assertEqual(Path(path).name, "ESP32.pdf")
+                rag.ensure_collection()
+                rag.qdrant.upsert(rag.COLLECTION, [rag.PointStruct(
+                    id=1, vector=[1.0] * rag.EMBED_DIM,
+                    payload={"source": Path(path).name, "board_id": board_id, "text": "PDF passage"},
+                )])
+                return 1
+
+            with patch.object(rag, "ingest", side_effect=ingest):
+                self.assertIn("Indexed 1 passages from ESP32.pdf", command("/add ESP32.pdf").text)
+            self.assertIn("ESP32.pdf", command("/list").text)
+            self.assertNotIn("ESP32.pdf", command("/list", "arduino-uno").text)
+            self.assertIn("Saved led_gpio", command("/remember led_gpio=GPIO25").text)
+            self.assertIn("led_gpio = GPIO25", rag.board_map.context("esp-32", "LED"))
+            open_stream.assert_not_called()
 
 
 class ModelPreparationTests(unittest.TestCase):

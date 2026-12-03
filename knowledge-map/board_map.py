@@ -112,21 +112,29 @@ def select_board(arg, current):
     return current
 
 
-def remember(board_id, arg):
-    if board_id is None:
-        print("Select a board with /board <id> before using /remember.\n")
-        return
+def save_fact(board_id, arg):
     key, _, value = arg.partition("=")
     key, value = key.strip().lower(), value.strip()
     if not re.fullmatch(r"[a-z0-9_-]{1,64}", key) or not 0 < len(value) <= 512:
-        print("Usage: /remember key=value (key up to 64 letters, digits, _ or - and value up to 512 characters)\n")
-        return
+        raise ValueError("Usage: /remember key=value (key up to 64 letters, digits, _ or - and value up to 512 characters)")
     with connect() as db, db:
         db.execute(
             """INSERT INTO board_facts (board_id, key, value, source) VALUES (?, ?, ?, 'user')
                ON CONFLICT(board_id, key) DO UPDATE SET value = excluded.value, source = excluded.source""",
             (board_id, key, value),
         )
+    return key
+
+
+def remember(board_id, arg):
+    if board_id is None:
+        print("Select a board with /board <id> before using /remember.\n")
+        return
+    try:
+        key = save_fact(board_id, arg)
+    except ValueError as exc:
+        print(f"{exc}\n")
+        return
     print(f"Remembered {key} for {board_id}.\n")
 
 

@@ -75,7 +75,7 @@ SAMPLING = {
 def sampling(model: str, thinking: bool) -> dict:
     return SAMPLING.get((model, thinking), {"temperature": TEMPERATURE, "top_p": TOP_P, "top_k": TOP_K})
 
-QDRANT_PATH = str(SCRIPT_DIR / "qdrant_data")   # on-disk vector library, no server needed
+QDRANT_PATH = os.environ.get("FIRMWARE_QDRANT_PATH", str(SCRIPT_DIR / "qdrant_data"))
 COLLECTION = "docs"
 TOP_N_CHUNKS = 10                                # chunks sent to the chat model per question
 # Also rank chunks by shared words (BM25) and merge that with the vector ranking. Embeddings
@@ -316,7 +316,7 @@ def prepare_chunks(texts: list[str]) -> list[tuple[int, str]]:
     return kept
 
 
-def ingest(path_str: str, board_id: str | None = None) -> None:
+def ingest(path_str: str, board_id: str | None = None) -> int:
     path = resolve_path(path_str)
     doc = convert(path)
 
@@ -327,7 +327,7 @@ def ingest(path_str: str, board_id: str | None = None) -> None:
     texts = [text for _, text in prepared]
     if not texts:
         print("No text extracted.")
-        return
+        return 0
     print(f"Embedding {len(texts)} chunks with {EMBED_MODEL}...")
     vectors = embed(texts)
     if UNLOAD_AFTER_INGEST:
@@ -350,6 +350,7 @@ def ingest(path_str: str, board_id: str | None = None) -> None:
     ]
     qdrant.upsert(COLLECTION, points=points)
     print(f"Indexed {len(points)} chunks from {path.name}\n")
+    return len(points)
 
 
 def code_chunks(repo: Path):
@@ -487,6 +488,14 @@ def named_file_chunks(question: str, points) -> list:
     return sorted(named, key=lambda p: (p.payload["file"], p.payload["start_line"]))
 
 
+def board_filter(board_id: str) -> Filter:
+    # This board's chunks, plus untagged ones (indexed with no board selected).
+    return Filter(should=[
+        FieldCondition(key="board_id", match=MatchValue(value=board_id)),
+        IsEmptyCondition(is_empty=PayloadField(key="board_id")),
+    ])
+
+
 def retrieve(question: str, only: list[str] | None = None, board_id: str | None = None):
     if not qdrant.collection_exists(COLLECTION) or qdrant.count(COLLECTION).count == 0:
         return []
@@ -494,11 +503,7 @@ def retrieve(question: str, only: list[str] | None = None, board_id: str | None 
     if only:
         must.append(FieldCondition(key="source", match=MatchAny(any=only)))
     if board_id:
-        # This board's chunks, plus untagged ones (indexed with no board selected).
-        must.append(Filter(should=[
-            FieldCondition(key="board_id", match=MatchValue(value=board_id)),
-            IsEmptyCondition(is_empty=PayloadField(key="board_id")),
-        ]))
+        must.append(board_filter(board_id))
     flt = Filter(must=must) if must else None
     qvec = embed_query(question)
     if UNLOAD_AFTER_QUERY:
@@ -532,10 +537,12 @@ def retrieve(question: str, only: list[str] | None = None, board_id: str | None 
     return named + [h for h in hits if h.id not in named_ids][:TOP_N_CHUNKS]
 
 
-def list_sources() -> list[str]:
+def list_sources(board_id: str | None = None) -> list[str]:
     if not qdrant.collection_exists(COLLECTION):
         return []
-    pts, _ = qdrant.scroll(COLLECTION, limit=100_000, with_payload=["source"], with_vectors=False)
+    scope = board_filter(board_id) if board_id else None
+    pts, _ = qdrant.scroll(COLLECTION, scroll_filter=scope, limit=100_000,
+                           with_payload=["source"], with_vectors=False)
     return sorted({p.payload["source"] for p in pts})
 
 

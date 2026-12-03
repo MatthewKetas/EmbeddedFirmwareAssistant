@@ -8,3 +8,7 @@ defusedxml>=0.7.1
 openai
 httpx
 qdrant-client
+docling
+transformers
+tree-sitter
+tree-sitter-c

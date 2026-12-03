@@ -11,7 +11,7 @@ from typing import Literal
 
 from defusedxml.common import DefusedXmlException
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from openai import APIConnectionError, APIStatusError, OpenAIError
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -19,6 +19,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from RAG import rag
 
+REPO_ROOT = rag.SCRIPT_DIR.parent
 MAX_BOARD_BYTES = 16 * 1024 * 1024
 FRONTEND_ORIGINS = {
     f"http://{host}:{port}" for host in ("localhost", "127.0.0.1") for port in (3000, 4173)
@@ -116,12 +117,68 @@ def upload_board(file: UploadFile):
         raise HTTPException(422, str(exc)) from exc
 
 
+def context_path(root: Path, argument: str) -> Path:
+    path = (root / argument.strip().strip("\"'")).resolve()
+    if not path.is_relative_to(root.resolve()):
+        raise ValueError("Choose a path inside the allowed directory for this command.")
+    return path
+
+
+def run_context_command(prompt: str, board_id: str) -> str:
+    command, *arguments = prompt.split(maxsplit=1)
+    argument = arguments[0].strip() if arguments else ""
+    match command.lower():
+        case "/add":
+            path = context_path(rag.DOCS_DIR, argument)
+            if not path.is_file() or path.suffix.lower() != ".pdf":
+                raise ValueError("Usage: /add <PDF filename in RAG/datasheets>")
+            count = rag.ingest(str(path), board_id)
+            if count == 0:
+                raise ValueError(f"No text could be indexed from {path.name}.")
+            return f"Indexed {count} passages from {path.name} for this board."
+        case "/code":
+            path = context_path(REPO_ROOT, argument)
+            if not argument or not path.is_dir():
+                raise ValueError("Usage: /code <directory inside the repository>")
+            source = rag.ingest_code(str(path), board_id)
+            if source not in rag.list_sources(board_id=board_id):
+                raise ValueError(f"No C or header files could be indexed from {path.relative_to(REPO_ROOT)}.")
+            return f"Indexed C sources from {path.relative_to(REPO_ROOT)} for this board."
+        case "/list":
+            sources = rag.list_sources(board_id=board_id)
+            names = [str(Path(source).relative_to(REPO_ROOT)) if Path(source).is_relative_to(REPO_ROOT) else source
+                     for source in sources]
+            return "Indexed for this board:\n" + "\n".join(names) if names else "No documents or code are indexed for this board."
+        case "/remember":
+            key = rag.board_map.save_fact(board_id, argument)
+            return f"Saved {key} for this board."
+        case "/help":
+            return ("/add <PDF> — index a file from RAG/datasheets\n"
+                    "/code <directory> — index C sources inside this repository\n"
+                    "/list — show indexed sources for this board\n"
+                    "/remember key=value — save a confirmed board fact")
+        case _:
+            raise ValueError("Unknown command. Type /help or open the command menu.")
+
+
 @app.post("/api/chat")
 def chat_endpoint(req: ChatRequest):
     if not req.prompt.strip():
         raise HTTPException(422, "Enter a message.")
     if not any(board["id"] == req.board_id for board in rag.board_map.list_boards()):
         raise HTTPException(404, "This board is missing from the local board database.")
+
+    prompt_text = req.prompt.strip()
+    if prompt_text.startswith("/") and not prompt_text.startswith("//"):
+        try:
+            with chat_lock:
+                result = run_context_command(prompt_text, req.board_id)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except (OpenAIError, RuntimeError, OSError) as exc:
+            logger.exception("Context command failed")
+            raise HTTPException(502, f"Context command failed: {str(exc)[:400]}") from exc
+        return Response(json.dumps({"text": result}) + '\n{"done": true}\n', media_type="application/x-ndjson")
 
     def generate():
         model = rag.EMBED_MODEL
@@ -143,7 +200,8 @@ def chat_endpoint(req: ChatRequest):
                     for chunk in chunks:
                         if chunk.choices and (text := chunk.choices[0].delta.content):
                             yield json.dumps({"text": text}) + "\n"
-            yield '{"done": true}\n'
+            sources = list(dict.fromkeys(rag.source_label(hit.payload) for hit in hits))
+            yield json.dumps({"done": True, "model": model, "sources": sources}) + "\n"
         except (OpenAIError, RuntimeError, OSError) as exc:
             logger.exception("Local chat failed")
             if isinstance(exc, rag.ModelLoadError):

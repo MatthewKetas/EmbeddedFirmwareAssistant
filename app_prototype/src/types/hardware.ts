@@ -41,6 +41,10 @@ export interface ChatMessage {
   sender: 'user' | 'assistant';
   timestamp: string;
   content: string;
+  elapsedMs?: number;
+  command?: boolean;
+  model?: string;
+  sources?: string[];
   citations?: CitedDoc[];
   codeSnippets?: {
     filename: string;

@@ -36,7 +36,7 @@ export async function streamChat(
   prompt: string,
   history: ChatMessage[],
   onText: (text: string) => void,
-) {
+): Promise<Pick<ChatMessage, 'model' | 'sources'>> {
   const response = await request('chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -60,7 +60,7 @@ export async function streamChat(
       for (const line of lines) {
         const event = JSON.parse(line);
         if (event.error) throw new Error(event.error);
-        if (event.done) return;
+        if (event.done) return { model: event.model, sources: event.sources };
         if (event.text) onText(event.text);
       }
     }
